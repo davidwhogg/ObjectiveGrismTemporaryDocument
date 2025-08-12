@@ -1,0 +1,139 @@
+\documentclass{article}
+\usepackage[margin=1.5in]{geometry}
+\usepackage{setspace}
+\usepackage{amsmath}
+
+% new math macros
+\DeclareMathOperator{\solve}{\texttt{solve}}
+\newcommand{\dd}{\mathrm{d}}
+
+% text layout choices
+\setstretch{1.08} % trust in Hogg
+\setlength{\parindent}{0.00ex}
+\setlength{\parskip}{1.50ex}
+\frenchspacing
+
+% text macros
+\renewcommand{\paragraph}[1]{\addvspace{2.00ex}\par\noindent\textbf{#1}~---}
+
+% title and start
+\title{\bfseries
+Objective Grism Temporary Document}
+\author{Hogg}
+\date{August 2025}
+\begin{document}
+
+\maketitle
+
+\section{Problem setup and assumptions}
+\paragraph{images}
+We have images $y_j$, each of which is of a patch of sky, with or without the objective grism in place.
+That is, each image might be a direct image or a dispersed image.
+We’re going to assume that each image $j$ is well calibrated to physical units (photons per time, perhaps, or photons per time per solid angle, perhaps, or some kind of classical intensity), and is properly bias and dark corrected.
+
+\paragraph{world coordinate systems}
+We will further assume that each image $j$ has an accurate world coordinate system and dispersion (WCSD) function $w_j()$.
+In each image there is a continuous two-dimensional coordinate system $x,y$.
+Each pixel $m$ in the image is some discrete location $x_m,y_m$ in the $x,y$ space.
+The dispersion function $w_j(\alpha,\delta,\lambda,n)$ returns the expected $x,y$ position of arrival of a photon of wavelength $\lambda$ coming from celestial position (direction) $\alpha,\delta$ and emerging from order $n$ of the grism.
+While we are assuming, for now, correctness for all calibration and all housekeeping data $w_j()$, in the medium term one of our goals is to use the image models we build for self-calibration of any relevant calibration parameters.
+
+\paragraph{point- and line-spread functions, blaze function, and so on}
+In addition to the WCSD functions $w_j(\alpha,\delta,\lambda,n)$, we also need to have ``blaze'' functions that tell us what \emph{fraction} of photons of wavelength $\lambda$ get diverted into each order $n$, possibly as a function of $x,y$, and then how those photons hit the pixels in the focal plane.
+We will combine all of these functions into what might be called a ``complete response function'' (CRF) $\psi_{jm}(\alpha, \delta, \lambda)$ which is an integration of the WCSD function $w_j()$ over the order number $n$, over some point-spread function, and then over the surface of pixel $m$.
+This function says, for any flux $f(\alpha,\delta,\lambda)$ coming from a source at sky position $\alpha,\delta$ at wavelength $\lambda$, what is the rate $\gamma_m$ of photon detections happening at pixel $m$ at detector location $x_m,y_m$.
+The calculation of the CRF from the WCSD involves consideration of the fraction of light at $\lambda$ going to each order $n$, the location at which order $n$ hits the focal plane, the deviation due to the point-spread function, and the amount received by the finite pixel surface.
+Thus the CRF is the objective-grism generalization of what (at STScI) is called the ``pixel response function.''
+
+The CRF has units.
+These units are the ratio of whatever units we use for the image to whatever units we use for the sources (see below).
+It is also slightly different depending on whether the sources are point sources or finite sky patches.
+
+\paragraph{sources}
+There are many sources $i$.
+These could be point sources (stars) or these could be an interlocking set of small-but-finite solid-angular sky patches (spaxels, as the kids say).
+Each source $i$ has a celestial position $\alpha_i, \delta_i$ and a flux spectrum $f_i(\lambda)$.
+What this flux spectrum means is slightly different between the point-source case and the sky-patch case.
+And, in detail, the CRF may obtain a second integral (over the sky patch) in the sky-patch case.
+The important thing is that the computed CRF matches what we have assumed about the sources.
+Our short term goal is to make a forward model of every pixel of every image $j$, as a linear combination of these sources $i$.
+In order to make this problem even conceivably tractable, we’re going to make three brutal approximations.
+
+\paragraph{sparsity}
+The first approximation is that (at least at first) we will have fewer sources than pixels.
+This can be achieved by identifying a finite set of sources up-front from a direct image or zeroth-order ($n=0$) light.
+Alternatively, it could be achieved by imposing some kind of regularization that encourages sparsity (that is, many zero-flux patches) in the image-patch space.
+
+\paragraph{low dimensional spectra}
+The second assumption we will make for tractability is that each source spectrum $f_i(\lambda)$ can be represented to some accuracy by a sum of $K$ coefficients $a_{ik}$ multiplying $K$ basis functions $g_k(\lambda)$; $1\leq k\leq K$.
+Both of these model restrictions (sparse source list and low-dimensional spectra) can be softened or relaxed later into more continuous regularizations or priors.
+
+\paragraph{convexity}
+The third approximation is that we will only choose objectives or likelihood proxies that stay within the space of \emph{convex optimization}.
+This will permit gradient descent, conjugate gradient, or closed-form solutions, depending on context.
+Fortunately, weighted least squares and some sparse regularizations are convex, so we have options.
+
+\paragraph{image model}
+With these pieces gathered, the forward model for a dispersed image could be as simple as
+\begin{align}
+    y_{jm} &= \sum_{i\in S_j} \int_{\lambda_\text{min}}^{\lambda_\text{max}} f_i(\lambda)\,\psi_{jm}(\alpha_i,\delta_i,\lambda)\,\dd\lambda + \text{noise} ~,
+\end{align}
+where $y_{jm}$ is the data value at pixel $m$ in image $j$,
+$S_j$ is the set of all sources $i$ that could possibly touch image $j$,
+the only wavelengths $\lambda$ that could be detected in the device are $\lambda_\text{min}<\lambda<\lambda_\text{max}$,
+and $\psi_{jm}()$ is the CRF of image $j$ as defined above.
+In the low-dimensional-spectral case, this becomes
+\begin{align}
+    y_{jm} &= \sum_{i\in S_j}\sum_{k=1}^K a_{ik}\int_{\lambda_\text{min}}^{\lambda_\text{max}} g_k(\lambda)\,\psi_{jm}(\alpha_i,\delta_i,\lambda)\,\dd\lambda + \text{noise} ~.
+\end{align}
+If you really want to go to town (and we will), the integral part of this can be seen as computing a matrix element $X_{jmik}$ such that the model becomes, in Einstein summation notation
+\begin{align}
+    y_{jm} &= X_{jmik}\,a_{ik} + \text{noise} ~,
+\end{align}
+where we have suppressed the sums by the summation notation convention.
+
+\paragraph{optimization}
+The ``best fit'' baseline, sparse, low-dimensional model corresponds to the setting $\hat{a}_{ik}$ of all the amplitudes $a_{ik}$ that minimizes a global objective function.
+This global objective function involves a sum over all images $j$ and all pixels $m$ in each image $j$.
+One option is
+\begin{align}
+    \hat{a}_{ik} &= \arg\min_{a_{ik}} \sum_j\sum_m \chi^2_{jm} \\
+    \chi^2_{jm} &= w_{jm}\,[y_{jm} - X_{jmik}\,a_{ik}]^2 ~,
+\end{align}
+where the data weights $w_{jm}$ are something like inverse-variance weights ($1/\sigma_{jm}^2$),
+and we have again used the summation notation.
+This optimization is not just convex; it has a closed form solution, which is known as ``weighted least squares.''
+
+If we are enforcing sparsity with the objective function, this optimization could become
+\begin{align}
+    \hat{a}_{ik} &= \arg\min_{a_{ik}}\left[ \sum_j\sum_m \chi^2_{jm} + \Lambda\,\sum_i \max_k |a_{ik}| \right] ~,
+\end{align}
+where $\Lambda$ is a regularization parameter to encourage sparsity.
+This would still be convex, but it won't have a closed-form solution.
+
+\paragraph{spectral extraction}
+While our short-term goal is to build a sufficiently good image model, our scientific goals include the extraction of one-dimensional spectra for every source $i$ (or some large subset).
+Given any dispersed image, and its best-fit model of the form \eqref{eq:image}, the extracted spectrum $\hat{f}_i$ of source $i$ can be estimated by
+\begin{align}
+    f_i(\lambda) &= \sum_{k=1}^K \hat{a}_{ik}\,g_k(\lambda) + \text{residuals} \\
+    \text{residuals} &= \solve(\text{something}, \text{something})
+\end{align}
+where the first term is the best-fit K-dimensional model and the second term is an attempt to capture the departures visible in the data.
+This estimator has issues with overlapping sources; if there are multiple dispersed images with differing dispersion directions (or differing dispersion parameters), the spectrum $f_i(\lambda)$ of source $i$ can be estimated by
+\begin{align}
+    f_i(\lambda) &= \solve(\text{something??}, \text{something}) \\
+    \text{something??} &= \sum_{j\in S_i} \text{something else}
+\end{align}
+where $S_i$ is the set of images $j$ that contain useful information about source $i$.
+This latter expression breaks the degeneracies because\ldots
+
+\paragraph{units}
+We can assume that the source spectra $f_i(\lambda)$ have units of flux density (energy per time per wavelength) and that the image pixels $y_m$ have units of intensity (energy per time per wavelength per solid angle).
+If we make these choices, then each source $i$ must obtain a solid angle.
+That is straightforward if the sources are image patches (pixels, say).
+If the sources are point sources, the solid angles of relevance have something to do with the point spread function, which depends on wavelength, field location, and other factors.
+That all needs to be decided and used in the above.
+
+There are many other possible units choices, with different advantages and disadvantages.
+
+\end{document}
