@@ -1,9 +1,10 @@
 \documentclass{article}
-\usepackage[margin=1.5in]{geometry}
+\usepackage[letterpaper, text={5.00in,9.00in},centering]{geometry}
 \usepackage{setspace}
 \usepackage{amsmath}
 
 % new math macros
+\DeclareMathOperator*{\argmin}{argmin}
 \DeclareMathOperator{\solve}{\texttt{solve}}
 \newcommand{\dd}{\mathrm{d}}
 
@@ -11,6 +12,7 @@
 \setstretch{1.08} % trust in Hogg
 \setlength{\parindent}{0.00ex}
 \setlength{\parskip}{1.50ex}
+\sloppy\sloppypar\raggedbottom
 \frenchspacing
 
 % text macros
@@ -31,6 +33,10 @@ We have images $y_j$, each of which is of a patch of sky, with or without the ob
 That is, each image might be a direct image or a dispersed image.
 We’re going to assume that each image $j$ is well calibrated to physical units (photons per time, perhaps, or photons per time per solid angle, perhaps, or some kind of classical intensity), and is properly bias and dark corrected.
 
+There is an issue of diffuse background light, which is almost certainly in play.
+For now, we are ignoring this technicality, but it will almost certainly become part of any final model.
+TEAM: Feel free to add a paragraph about backgrounds and foregrounds and how we will model them!
+
 \paragraph{world coordinate systems}
 We will further assume that each image $j$ has an accurate world coordinate system and dispersion (WCSD) function $w_j()$.
 In each image there is a continuous two-dimensional coordinate system $x,y$.
@@ -39,15 +45,18 @@ The dispersion function $w_j(\alpha,\delta,\lambda,n)$ returns the expected $x,y
 While we are assuming, for now, correctness for all calibration and all housekeeping data $w_j()$, in the medium term one of our goals is to use the image models we build for self-calibration of any relevant calibration parameters.
 
 \paragraph{point- and line-spread functions, blaze function, and so on}
-In addition to the WCSD functions $w_j(\alpha,\delta,\lambda,n)$, we also need to have ``blaze'' functions that tell us what \emph{fraction} of photons of wavelength $\lambda$ get diverted into each order $n$, possibly as a function of $x,y$, and then how those photons hit the pixels in the focal plane.
-We will combine all of these functions into what might be called a ``complete response function'' (CRF) $\psi_{jm}(\alpha, \delta, \lambda)$ which is an integration of the WCSD function $w_j()$ over the order number $n$, over some point-spread function, and then over the surface of pixel $m$.
-This function says, for any flux $f(\alpha,\delta,\lambda)$ coming from a source at sky position $\alpha,\delta$ at wavelength $\lambda$, what is the rate $\gamma_m$ of photon detections happening at pixel $m$ at detector location $x_m,y_m$.
-The calculation of the CRF from the WCSD involves consideration of the fraction of light at $\lambda$ going to each order $n$, the location at which order $n$ hits the focal plane, the deviation due to the point-spread function, and the amount received by the finite pixel surface.
+In addition to the WCSD functions $w_j(\alpha,\delta,\lambda,n)$, we also need to have ``blaze'' functions that tell us what fraction of photons of wavelength $\lambda$ get diverted into each order $n$, possibly as a function of $x,y$, and then how those photons hit the pixels in the focal plane.
+We also need a point-spread function and a line-spread function.
+
+We don't need to know everything about these functions, however, we only need to know certain integrals of them.
+In detail, we will combine all of these functions into what might be called a ``complete response function'' (CRF) $\psi_{jm}(\alpha,\delta,\lambda)$.
+This function is an integration of the WCSD function $w_j()$ over the order number $n$, over some point-spread function, and then over the surface of pixel $m$.
+The CRF $\psi_{jm}(\alpha,\delta,\lambda)$ computes, for any flux spectrum $f(\alpha,\delta,\lambda)$ coming from a source at sky position $\alpha,\delta$ at wavelength $\lambda$, what is the expected contribution of that flux spectrum at that celestial position to pixel $m$ at detector location $x_m,y_m$.
+The calculation of the CRF from the WCSD involves consideration of the fraction of light at $\lambda$ going to each order $n$, the location at which wavelength $\lambda$ at order $n$ hits the focal plane, the deviation due to the point-spread function, and the amount received by the finite pixel surface.
 Thus the CRF is the objective-grism generalization of what (at STScI) is called the ``pixel response function.''
 
 The CRF has units.
-These units are the ratio of whatever units we use for the image to whatever units we use for the sources (see below).
-It is also slightly different depending on whether the sources are point sources or finite sky patches.
+These units are the ratio of whatever units we use for the image pixel values $y_{jm}$ to whatever units we use for the source flux functions $f_i(\lambda)$ (more on this below).
 
 \paragraph{sources}
 There are many sources $i$.
@@ -60,7 +69,7 @@ Our short term goal is to make a forward model of every pixel of every image $j$
 In order to make this problem even conceivably tractable, we’re going to make three brutal approximations.
 
 \paragraph{sparsity}
-The first approximation is that (at least at first) we will have fewer sources than pixels.
+The first approximation is that (at least at first) we will have fewer sources $i$ than pixels $jm$.
 This can be achieved by identifying a finite set of sources up-front from a direct image or zeroth-order ($n=0$) light.
 Alternatively, it could be achieved by imposing some kind of regularization that encourages sparsity (that is, many zero-flux patches) in the image-patch space.
 
@@ -84,20 +93,21 @@ the only wavelengths $\lambda$ that could be detected in the device are $\lambda
 and $\psi_{jm}()$ is the CRF of image $j$ as defined above.
 In the low-dimensional-spectral case, this becomes
 \begin{align}
-    y_{jm} &= \sum_{i\in S_j}\sum_{k=1}^K a_{ik}\int_{\lambda_\text{min}}^{\lambda_\text{max}} g_k(\lambda)\,\psi_{jm}(\alpha_i,\delta_i,\lambda)\,\dd\lambda + \text{noise} ~.
+    y_{jm} &= \sum_{i\in S_j}\sum_{k=1}^K a_{ik}\int_{\lambda_\text{min}}^{\lambda_\text{max}} g_k(\lambda)\,\psi_{jm}(\alpha_i,\delta_i,\lambda)\,\dd\lambda + \text{noise}\label{eq:model} ~.
 \end{align}
 If you really want to go to town (and we will), the integral part of this can be seen as computing a matrix element $X_{jmik}$ such that the model becomes, in Einstein summation notation
 \begin{align}
-    y_{jm} &= X_{jmik}\,a_{ik} + \text{noise} ~,
+    y_{jm} &= X_{jmik}\,a_{ik} + \text{noise}\label{eq:model2} ~,
 \end{align}
 where we have suppressed the sums by the summation notation convention.
+In my standard parlance, the elements $X_{jmik}$ are elements of a kind of ``design matrix'' that connects component $k$ of source $i$ to pixel $m$ of image $j$.
 
 \paragraph{optimization}
 The ``best fit'' baseline, sparse, low-dimensional model corresponds to the setting $\hat{a}_{ik}$ of all the amplitudes $a_{ik}$ that minimizes a global objective function.
 This global objective function involves a sum over all images $j$ and all pixels $m$ in each image $j$.
 One option is
 \begin{align}
-    \hat{a}_{ik} &= \arg\min_{a_{ik}} \sum_j\sum_m \chi^2_{jm} \\
+    \hat{a}_{ik} &= \argmin_{a_{ik}} \sum_j\sum_m \chi^2_{jm} \\
     \chi^2_{jm} &= w_{jm}\,[y_{jm} - X_{jmik}\,a_{ik}]^2 ~,
 \end{align}
 where the data weights $w_{jm}$ are something like inverse-variance weights ($1/\sigma_{jm}^2$),
@@ -106,14 +116,14 @@ This optimization is not just convex; it has a closed form solution, which is kn
 
 If we are enforcing sparsity with the objective function, this optimization could become
 \begin{align}
-    \hat{a}_{ik} &= \arg\min_{a_{ik}}\left[ \sum_j\sum_m \chi^2_{jm} + \Lambda\,\sum_i \max_k |a_{ik}| \right] ~,
+    \hat{a}_{ik} &= \argmin_{a_{ik}}\left[ \sum_j\sum_m \chi^2_{jm} + \Lambda\,\sum_i \max_k |a_{ik}| \right] ~,
 \end{align}
 where $\Lambda$ is a regularization parameter to encourage sparsity.
-This would still be convex, but it won't have a closed-form solution.
+This will still be convex, but it won't have a closed-form solution.
 
 \paragraph{spectral extraction}
 While our short-term goal is to build a sufficiently good image model, our scientific goals include the extraction of one-dimensional spectra for every source $i$ (or some large subset).
-Given any dispersed image, and its best-fit model of the form \eqref{eq:image}, the extracted spectrum $\hat{f}_i$ of source $i$ can be estimated by
+Given any dispersed image, and its best-fit model of the form \eqref{eq:model} or, equivalently \eqref{eq:model2}, the extracted spectrum $\hat{f}_i$ of source $i$ can be estimated by
 \begin{align}
     f_i(\lambda) &= \sum_{k=1}^K \hat{a}_{ik}\,g_k(\lambda) + \text{residuals} \\
     \text{residuals} &= \solve(\text{something}, \text{something})
@@ -128,12 +138,9 @@ where $S_i$ is the set of images $j$ that contain useful information about sourc
 This latter expression breaks the degeneracies because\ldots
 
 \paragraph{units}
-We can assume that the source spectra $f_i(\lambda)$ have units of flux density (energy per time per wavelength) and that the image pixels $y_m$ have units of intensity (energy per time per wavelength per solid angle).
-If we make these choices, then each source $i$ must obtain a solid angle.
-That is straightforward if the sources are image patches (pixels, say).
-If the sources are point sources, the solid angles of relevance have something to do with the point spread function, which depends on wavelength, field location, and other factors.
-That all needs to be decided and used in the above.
-
-There are many other possible units choices, with different advantages and disadvantages.
+We might assume that the source spectra $f_i(\lambda)$ have units of flux density (energy per time per area per wavelength) and that the image pixels $y_m$ have units of photon rate (number per time) or else wavelength-integrated intensity (energy per time per area per solid angle).
+That all needs to be decided explicitly and used in the above.
+There are many possible units choices, with different advantages and disadvantages.
+The key point is that the CRF $\phi_{jm}(\alpha,\delta,\lambda)$ performs the unit conversions from input source fluxes to output image pixels.
 
 \end{document}
